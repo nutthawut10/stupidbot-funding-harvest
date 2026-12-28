@@ -1,0 +1,810 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StupidBot Funding Harvest — Delta-Neutral Funding Rate Arbitrage</title>
+  <link rel="icon" type="image/svg+xml" href="/brand/favicon.svg" />
+  <link rel="stylesheet" href="/static/styles.css?v=1.0.1" />
+  <script src="/static/vendor/echarts.min.js"></script>
+</head>
+<body>
+  <!-- Sticky Top Navigation -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-area" id="brandHomeBtn" role="button" tabindex="0" title="StupidBot Funding Harvest">
+        <img src="/brand/stupidbot-logo.svg" alt="StupidBot" class="brand-mark" />
+        <span class="brand-text">
+          <strong class="brand-name">StupidBot</strong>
+          <span class="brand-sep">/</span>
+          <span class="brand-product">Funding Harvest</span>
+        </span>
+      </div>
+
+      <nav class="main-nav" aria-label="Main Navigation">
+        <button class="nav-tab active" data-tab="scanner" type="button">
+          <span class="nav-label-full" data-i18n="nav_scanner">สแกน Funding</span>
+          <span class="nav-label-short" data-i18n="nav_scanner_short">สแกน</span>
+        </button>
+        <button class="nav-tab" data-tab="backtest" type="button">
+          <span class="nav-label-full" data-i18n="nav_backtest">Backtest 180 วัน</span>
+          <span class="nav-label-short" data-i18n="nav_backtest_short">Backtest</span>
+        </button>
+        <button class="nav-tab" data-tab="risk" type="button">
+          <span class="nav-label-full" data-i18n="nav_risk">Risk &amp; Liquidation</span>
+          <span class="nav-label-short" data-i18n="nav_risk_short">Risk</span>
+        </button>
+        <button class="nav-tab" data-tab="portfolio" type="button">
+          <span class="nav-label-full" data-i18n="nav_portfolio">Paper Portfolio</span>
+          <span class="nav-label-short" data-i18n="nav_portfolio_short">พอร์ต</span>
+        </button>
+        <button class="nav-tab" data-tab="alerts" type="button">
+          <span class="nav-label-full" data-i18n="nav_alerts">แจ้งเตือน</span>
+          <span class="nav-label-short" data-i18n="nav_alerts_short">แจ้งเตือน</span>
+          <span class="nav-badge hidden" id="navAlertBadge">0</span>
+        </button>
+      </nav>
+
+      <div class="topbar-actions">
+        <div class="status-pill" id="dataStatusPill" title="Public Exchange Market Data">
+          <span class="status-dot" id="dataStatusDot"></span>
+          <span id="dataStatusText">Public API</span>
+        </div>
+        <div class="lang-toggle" role="group" aria-label="Language">
+          <button class="lang-btn active" data-lang="th" type="button">TH</button>
+          <button class="lang-btn" data-lang="en" type="button">EN</button>
+        </div>
+        <button class="btn btn-ghost btn-icon" id="aboutBtn" type="button" title="About StupidBot Funding Harvest" aria-label="About">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="12" y1="16" x2="12" y2="12"></line>
+            <line x1="12" y1="8" x2="12.01" y2="8"></line>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Toast Notification -->
+  <div id="toastBanner" class="toast-banner" role="status" aria-live="polite"></div>
+
+  <main class="container">
+    <!-- ==================== TAB 1: LIVE MULTI-EXCHANGE SCANNER ==================== -->
+    <section class="tab-panel active" id="tab-scanner">
+      <div class="panel-header-row">
+        <div>
+          <h1 class="page-title" data-i18n="scanner_title">สแกน Funding Rate แบบเรียลไทม์ 3 กระดาน</h1>
+          <p class="page-subtitle" data-i18n="scanner_sub">
+            เปรียบเทียบ Binance Futures, Bybit Linear และ OKX Swap โดยไม่ต้องใส่ API Key · รอบจ่ายทุก 8 ชม. (07:00 / 15:00 / 23:00 ICT)
+          </p>
+        </div>
+        <div class="header-controls">
+          <button class="btn btn-primary btn-sm" id="scannerRefreshBtn" type="button" data-i18n="btn_refresh">รีเฟรชข้อมูล</button>
+          <a class="btn btn-outline btn-sm" id="scannerCsvLink" href="/api/export/scanner.csv" download>CSV</a>
+        </div>
+      </div>
+
+      <!-- Scanner Summary KPI Strip -->
+      <div class="kpi-grid-4">
+        <div class="card kpi-card">
+          <div class="kpi-label" data-i18n="kpi_top_yield">APY สูงสุดตอนนี้</div>
+          <div class="kpi-value num pos-text" id="kpiTopYield">—%</div>
+          <div class="kpi-sub num" id="kpiTopYieldSub">—</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label" data-i18n="kpi_avg_apy">APY เฉลี่ยทั้งตลาด</div>
+          <div class="kpi-value num" id="kpiAvgApy">—%</div>
+          <div class="kpi-sub num" id="kpiPosRatio">—</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label" data-i18n="kpi_top_spread">ส่วนต่างข้ามกระดานสูงสุด</div>
+          <div class="kpi-value num" id="kpiTopSpread">—%</div>
+          <div class="kpi-sub num" id="kpiTopSpreadSub">—</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label" data-i18n="kpi_countdown">นับถอยหลังรอบจ่าย Funding</div>
+          <div class="kpi-value num" id="kpiCountdown">--:--:--</div>
+          <div class="kpi-sub num" id="kpiNextTime">—</div>
+        </div>
+      </div>
+
+      <!-- 2 Side-by-Side Scanner Charts -->
+      <div class="charts-grid-2">
+        <div class="card chart-card">
+          <div class="card-head">
+            <h2 class="card-title" data-i18n="chart_top_yield_title">อันดับ Yield สูงสุด (APY ปัจจุบัน vs เฉลี่ย 30 วัน)</h2>
+            <span class="muted-note" id="scannerUpdatedTag">—</span>
+          </div>
+          <div class="chart-box" id="chartScannerYield"></div>
+        </div>
+        <div class="card chart-card">
+          <div class="card-head">
+            <h2 class="card-title" data-i18n="chart_ex_compare_title">เปรียบเทียบ APY 3 กระดาน (Binance · Bybit · OKX)</h2>
+            <div class="ex-health-row" id="exchangeHealthBadges"></div>
+          </div>
+          <div class="chart-box" id="chartScannerExchanges"></div>
+        </div>
+      </div>
+
+      <!-- Filter Bar & Scanner Data Table -->
+      <div class="card table-card">
+        <div class="table-toolbar">
+          <div class="toolbar-left">
+            <input class="form-input input-search" id="scannerSearch" type="search" placeholder="ค้นหาเหรียญ เช่น BTC, SOL, SUI..." data-i18n-placeholder="ph_search_coin" />
+            <div class="segmented-group" id="scannerExFilter" role="group">
+              <button class="seg-btn active" data-ex="all" type="button" data-i18n="filter_all">ทั้งหมด</button>
+              <button class="seg-btn" data-ex="binance" type="button">Binance</button>
+              <button class="seg-btn" data-ex="bybit" type="button">Bybit</button>
+              <button class="seg-btn" data-ex="okx" type="button">OKX</button>
+            </div>
+          </div>
+          <div class="toolbar-right">
+            <label class="inline-label" for="scannerSortSelect" data-i18n="label_sort">เรียงตาม</label>
+            <select class="form-input select-compact" id="scannerSortSelect">
+              <option value="best_apy_pct" data-i18n="sort_best_apy">Best APY %</option>
+              <option value="avg_30d_apy" data-i18n="sort_30d_apy">เฉลี่ย 30 วัน</option>
+              <option value="stability_score" data-i18n="sort_stability">ความสม่ำเสมอ</option>
+              <option value="exchange_spread_apy_pct" data-i18n="sort_spread">ส่วนต่างข้ามกระดาน</option>
+              <option value="total_oi_usd" data-i18n="sort_oi">Open Interest</option>
+              <option value="total_volume_24h_usd" data-i18n="sort_vol">Volume 24h</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table" id="scannerTable">
+            <thead>
+              <tr>
+                <th data-i18n="th_pair">คู่เหรียญ</th>
+                <th class="num-col" data-i18n="th_price_basis">Mark / Basis</th>
+                <th class="num-col">Binance APY</th>
+                <th class="num-col">Bybit APY</th>
+                <th class="num-col">OKX APY</th>
+                <th class="num-col" data-i18n="th_best_spread">Best / Spread</th>
+                <th class="num-col" data-i18n="th_avg_7_30">7d / 30d APY</th>
+                <th class="num-col" data-i18n="th_stability">ความเสถียร</th>
+                <th class="num-col" data-i18n="th_oi_vol">OI / Vol 24h</th>
+                <th class="action-col" data-i18n="th_action">เครื่องมือ</th>
+              </tr>
+            </thead>
+            <tbody id="scannerTableBody">
+              <tr><td colspan="10" class="empty-cell">กำลังโหลดข้อมูล Funding Rate...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: 180-DAY HISTORICAL BACKTESTER ==================== -->
+    <section class="tab-panel" id="tab-backtest">
+      <div class="panel-header-row">
+        <div>
+          <h1 class="page-title" data-i18n="bt_title">ทดสอบย้อนหลัง 180 วัน (Real Binance Funding History)</h1>
+          <p class="page-subtitle" data-i18n="bt_sub">
+            จำลอง Cash-and-Carry (Spot Long + Perp Short) จากสถิติรอบ 8 ชม. จริงสูงสุด 540 รอบ พร้อมค่าธรรมเนียมและ Auto-Guard
+          </p>
+        </div>
+        <div class="header-controls">
+          <span class="source-tag" id="btSourceTag">—</span>
+        </div>
+      </div>
+
+      <!-- Backtest Controls Card -->
+      <div class="card bt-controls-card">
+        <div class="bt-form-grid">
+          <div class="form-group">
+            <label class="form-label" for="btSymbol" data-i18n="label_symbol">เหรียญ</label>
+            <select class="form-input" id="btSymbol"></select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="btDays" data-i18n="label_days">ระยะเวลา</label>
+            <select class="form-input num" id="btDays">
+              <option value="30" data-i18n="days_30">30 วัน (90 รอบ)</option>
+              <option value="90" data-i18n="days_90">90 วัน (270 รอบ)</option>
+              <option value="180" data-i18n="days_180" selected>180 วัน (540 รอบ)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="btCapital" data-i18n="label_capital">เงินทุน (USDT)</label>
+            <input class="form-input num" id="btCapital" type="number" min="100" step="500" value="10000" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="btLeverage" data-i18n="label_leverage">Leverage ขา Short</label>
+            <select class="form-input num" id="btLeverage">
+              <option value="1" selected>1.0x (50/50 Safe)</option>
+              <option value="1.5">1.5x (60/40)</option>
+              <option value="2">2.0x (67/33 Caution)</option>
+              <option value="3">3.0x (75/25 High Risk)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="btSpotFee" data-i18n="label_spot_fee">Spot Fee (bps)</label>
+            <input class="form-input num" id="btSpotFee" type="number" min="0" max="500" step="1" value="10" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="btPerpFee" data-i18n="label_perp_fee">Perp Fee (bps)</label>
+            <input class="form-input num" id="btPerpFee" type="number" min="0" max="500" step="1" value="5" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="btSlippage" data-i18n="label_slippage">Slippage (bps)</label>
+            <input class="form-input num" id="btSlippage" type="number" min="0" max="500" step="1" value="3" />
+          </div>
+          <div class="form-group toggle-group">
+            <label class="form-label" data-i18n="label_auto_guard">Auto-Guard กัน Funding ติดลบ</label>
+            <label class="switch-row">
+              <input type="checkbox" id="btAutoGuard" checked />
+              <span class="switch-slider"></span>
+              <span class="switch-text" id="btAutoGuardLabel" data-i18n="guard_on">เปิด Auto-Guard</span>
+            </label>
+          </div>
+          <div class="form-group bt-submit-group">
+            <label class="form-label">&nbsp;</label>
+            <button class="btn btn-primary full-btn" id="btRunBtn" type="button" data-i18n="btn_run_bt">รัน Backtest</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Backtest Headline KPIs -->
+      <div class="kpi-grid-4">
+        <div class="card kpi-card">
+          <div class="kpi-label" data-i18n="bt_kpi_profit">กำไรสุทธิ (Net Profit)</div>
+          <div class="kpi-value num" id="btNetProfit">—</div>
+          <div class="kpi-sub num" id="btNetRoi">—</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label" data-i18n="bt_kpi_apy">ผลตอบแทนต่อปี (Net APY)</div>
+          <div class="kpi-value num" id="btNetApy">—%</div>
+          <div class="kpi-sub num" id="btAlphaBh">—</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label" data-i18n="bt_kpi_fees">ค่าธรรมเนียมรวม / คืนทุน</div>
+          <div class="kpi-value num" id="btTotalFees">—</div>
+          <div class="kpi-sub num" id="btBreakEven">—</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label" data-i18n="bt_kpi_dd">Max Drawdown / รอบบวก</div>
+          <div class="kpi-value num" id="btMaxDd">—%</div>
+          <div class="kpi-sub num" id="btPosPct">—</div>
+        </div>
+      </div>
+
+      <!-- Equity Curve Chart -->
+      <div class="card chart-card">
+        <div class="card-head">
+          <h2 class="card-title" data-i18n="chart_equity_title">เส้นมูลค่าพอร์ต 180 วัน: Delta-Neutral (Auto-Guard / Always-On) vs Buy &amp; Hold</h2>
+          <span class="muted-note num" id="btDateRangeMeta">—</span>
+        </div>
+        <div class="chart-box chart-tall" id="chartBacktestEquity"></div>
+      </div>
+
+      <!-- Heatmap + Donut Split -->
+      <div class="charts-grid-heatmap-donut">
+        <div class="card chart-card">
+          <div class="card-head">
+            <h2 class="card-title" data-i18n="chart_heatmap_title">Heatmap ผลตอบแทน Funding รายเดือน × รายสัปดาห์ (APY %)</h2>
+            <span class="muted-note" data-i18n="chart_heatmap_note">เขียว: รับดอกเบี้ย · แดง: จ่ายดอกเบี้ย</span>
+          </div>
+          <div class="chart-box chart-heatmap" id="chartBacktestHeatmap"></div>
+        </div>
+        <div class="card chart-card">
+          <div class="card-head">
+            <h2 class="card-title" data-i18n="chart_donut_title">สัดส่วนรอบ Funding บวก vs ลบ</h2>
+            <span class="muted-note num" id="btSettlementsCount">—</span>
+          </div>
+          <div class="chart-box chart-heatmap" id="chartBacktestDonut"></div>
+        </div>
+      </div>
+
+      <!-- 3-Strategy Comparison Table -->
+      <div class="card table-card">
+        <div class="card-head">
+          <h2 class="card-title" data-i18n="bt_compare_title">ตารางเปรียบเทียบกลยุทธ์ 3 รูปแบบ (ข้อมูลชุดเดียวกัน 100%)</h2>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th data-i18n="th_strategy">กลยุทธ์</th>
+                <th class="num-col" data-i18n="th_final_eq">มูลค่าสุดท้าย</th>
+                <th class="num-col" data-i18n="th_net_profit">กำไร/ขาดทุนสุทธิ</th>
+                <th class="num-col" data-i18n="th_roi">ROI %</th>
+                <th class="num-col">Annualized APY</th>
+                <th class="num-col" data-i18n="th_fees">ค่าธรรมเนียม</th>
+                <th class="num-col">Max Drawdown</th>
+                <th data-i18n="th_notes">รายละเอียด</th>
+              </tr>
+            </thead>
+            <tbody id="btCompareBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: DELTA-NEUTRAL RISK & LIQUIDATION GUARD ==================== -->
+    <section class="tab-panel" id="tab-risk">
+      <div class="panel-header-row">
+        <div>
+          <h1 class="page-title" data-i18n="risk_title">คำนวณแบ่งทุน &amp; ป้องกันพอร์ตแตก (Liquidation Guard)</h1>
+          <p class="page-subtitle" data-i18n="risk_sub">
+            คำนวณสัดส่วน Spot Long vs Perp Short Collateral, ราคาบังคับขายขา Short และจำนวนวันคืนทุนค่าธรรมเนียม
+          </p>
+        </div>
+        <div class="header-controls">
+          <button class="btn btn-outline btn-sm" id="riskSendPaperBtn" type="button" data-i18n="btn_open_from_risk">เปิด Paper Position จากสูตรนี้</button>
+        </div>
+      </div>
+
+      <div class="split-layout-risk">
+        <!-- Left: Controls -->
+        <div class="card control-card">
+          <div class="card-head">
+            <h2 class="card-title" data-i18n="risk_params_title">พารามิเตอร์โพสิชัน</h2>
+            <span class="source-tag num" id="riskLiveMeta">—</span>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="riskSymbol" data-i18n="label_symbol">เหรียญ</label>
+            <select class="form-input" id="riskSymbol"></select>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" data-i18n="label_lev_preset">ระดับ Leverage ขา Short</label>
+            <div class="segmented-group full-width" id="riskLevPresets" role="group">
+              <button class="seg-btn active" data-lev="1" type="button">1x SAFE</button>
+              <button class="seg-btn" data-lev="1.5" type="button">1.5x</button>
+              <button class="seg-btn" data-lev="2" type="button">2x CAUTION</button>
+              <button class="seg-btn" data-lev="3" type="button">3x RISK</button>
+            </div>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label class="form-label" for="riskCapital" data-i18n="label_capital">เงินทุนรวม (USDT)</label>
+              <input class="form-input num" id="riskCapital" type="number" min="100" step="500" value="10000" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="riskLeverage" data-i18n="label_lev_exact">Leverage (1.0 - 3.0)</label>
+              <input class="form-input num" id="riskLeverage" type="number" min="1" max="3" step="0.1" value="1.0" />
+            </div>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label class="form-label" for="riskEntryPrice" data-i18n="label_entry_price">ราคาเข้า (USDT)</label>
+              <input class="form-input num" id="riskEntryPrice" type="number" step="any" placeholder="Auto Live" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="riskRate8h" data-i18n="label_rate_8h">Funding Rate / 8 ชม. (%)</label>
+              <input class="form-input num" id="riskRate8h" type="number" step="0.001" placeholder="Auto Live" />
+            </div>
+          </div>
+
+          <div class="form-grid-3">
+            <div class="form-group">
+              <label class="form-label" for="riskSpotFee">Spot (bps)</label>
+              <input class="form-input num" id="riskSpotFee" type="number" min="0" max="500" step="1" value="10" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="riskPerpFee">Perp (bps)</label>
+              <input class="form-input num" id="riskPerpFee" type="number" min="0" max="500" step="1" value="5" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="riskSlippage">Slip (bps)</label>
+              <input class="form-input num" id="riskSlippage" type="number" min="0" max="500" step="1" value="3" />
+            </div>
+          </div>
+
+          <div class="form-actions-row">
+            <button class="btn btn-primary" id="riskCalcBtn" type="button" data-i18n="btn_calculate">คำนวณความเสี่ยง</button>
+            <button class="btn btn-outline" id="riskResetLiveBtn" type="button" data-i18n="btn_use_live">ใช้ราคาล่าสุด</button>
+          </div>
+        </div>
+
+        <!-- Right: Tier Banner + KPIs + Gauge -->
+        <div class="risk-right-col">
+          <div class="card risk-tier-banner tier-safe" id="riskTierBanner">
+            <div class="risk-tier-head">
+              <div>
+                <span class="tier-pill" id="riskTierPill">SAFE 1x</span>
+                <p class="risk-tier-desc" id="riskTierDesc">—</p>
+              </div>
+              <div class="risk-tier-metric">
+                <div class="kpi-label" data-i18n="risk_est_net_apy">คาดการณ์ Net APY</div>
+                <div class="kpi-value num" id="riskEstNetApy">—%</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="kpi-grid-4">
+            <div class="card kpi-card">
+              <div class="kpi-label" data-i18n="risk_kpi_spot">ฝั่ง Spot Long</div>
+              <div class="kpi-value num" id="riskSpotAlloc">—</div>
+              <div class="kpi-sub num" id="riskSpotSub">—</div>
+            </div>
+            <div class="card kpi-card">
+              <div class="kpi-label" data-i18n="risk_kpi_perp">หลักประกัน Perp Short</div>
+              <div class="kpi-value num" id="riskPerpAlloc">—</div>
+              <div class="kpi-sub num" id="riskPerpSub">—</div>
+            </div>
+            <div class="card kpi-card">
+              <div class="kpi-label" data-i18n="risk_kpi_liq">ราคาแตกขา Short (Liq)</div>
+              <div class="kpi-value num neg-text" id="riskLiqPrice">—</div>
+              <div class="kpi-sub num" id="riskSurgeBuffer">—</div>
+            </div>
+            <div class="card kpi-card">
+              <div class="kpi-label" data-i18n="risk_kpi_be">วันคืนทุนค่าธรรมเนียม</div>
+              <div class="kpi-value num" id="riskBreakEven">—</div>
+              <div class="kpi-sub num" id="riskRtFee">—</div>
+            </div>
+          </div>
+
+          <div class="card chart-card">
+            <div class="card-head">
+              <h2 class="card-title" data-i18n="chart_gauge_title">มาตรวัดระยะปลอดภัยขา Short (Price Surge Buffer %)</h2>
+              <span class="muted-note num" id="riskRebalanceTrigger">—</span>
+            </div>
+            <div class="chart-box chart-gauge" id="chartRiskGauge"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Leverage Comparison + Stress Scenarios -->
+      <div class="charts-grid-2">
+        <div class="card table-card">
+          <div class="card-head">
+            <h2 class="card-title" data-i18n="risk_tiers_title">เปรียบเทียบ 1x vs 1.5x vs 2x vs 3x</h2>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Leverage</th>
+                  <th class="num-col">Spot / Perp</th>
+                  <th class="num-col" data-i18n="th_liq_px">ราคา Liq</th>
+                  <th class="num-col" data-i18n="th_buffer">บัฟเฟอร์</th>
+                  <th class="num-col">Net APY</th>
+                  <th data-i18n="th_tier">ระดับเสี่ยง</th>
+                </tr>
+              </thead>
+              <tbody id="riskTierTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card table-card">
+          <div class="card-head">
+            <h2 class="card-title" data-i18n="risk_stress_title">ทดสอบราคาพุ่ง/ร่วง (Stress Test)</h2>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th data-i18n="th_price_move">ราคาเปลี่ยน</th>
+                  <th class="num-col" data-i18n="th_sim_px">ราคาจำลอง</th>
+                  <th class="num-col">Spot PnL</th>
+                  <th class="num-col">Short PnL</th>
+                  <th class="num-col">Net Delta</th>
+                  <th data-i18n="th_status">สถานะ</th>
+                </tr>
+              </thead>
+              <tbody id="riskStressTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: PAPER PORTFOLIO ==================== -->
+    <section class="tab-panel" id="tab-portfolio">
+      <div class="panel-header-row">
+        <div>
+          <h1 class="page-title" data-i18n="port_title">พอร์ตจำลอง Delta-Neutral (SQLite Persistent)</h1>
+          <p class="page-subtitle" data-i18n="port_sub">
+            เปิด/ปิดโพสิชันจำลอง กดรับรอบ Funding ทุก 8 ชม. ตามเรตจริง และส่งออกข้อมูล CSV / JSON ได้ทันที
+          </p>
+        </div>
+        <div class="header-controls">
+          <button class="btn btn-primary btn-sm" id="portAccrueAllBtn" type="button" data-i18n="btn_accrue_all">รับรอบ Funding +8 ชม. (ทั้งหมด)</button>
+          <a class="btn btn-outline btn-sm" href="/api/export/positions.csv" download>CSV</a>
+          <a class="btn btn-outline btn-sm" href="/api/export/portfolio.json" download>JSON</a>
+        </div>
+      </div>
+
+      <!-- Portfolio KPIs -->
+      <div class="kpi-grid-4">
+        <div class="card kpi-card">
+          <div class="kpi-label" data-i18n="port_kpi_active">ทุนกำลังทำงาน (Open)</div>
+          <div class="kpi-value num" id="portActiveCap">$0.00</div>
+          <div class="kpi-sub num" id="portOpenCount">0 โพสิชันเปิด</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label" data-i18n="port_kpi_accrued">Funding สะสมรวม</div>
+          <div class="kpi-value num pos-text" id="portTotalAccrued">$0.00</div>
+          <div class="kpi-sub num" id="portSettlements">0 รอบจ่าย</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label" data-i18n="port_kpi_fees">ค่าธรรมเนียมรวม</div>
+          <div class="kpi-value num" id="portTotalFees">$0.00</div>
+          <div class="kpi-sub num" id="portNotional">Notional $0.00</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label" data-i18n="port_kpi_net">กำไร/ขาดทุนสุทธิ (Net PnL)</div>
+          <div class="kpi-value num" id="portNetPnl">$0.00</div>
+          <div class="kpi-sub num" id="portClosedCount">0 โพสิชันปิดแล้ว</div>
+        </div>
+      </div>
+
+      <!-- Open New Paper Position Form -->
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title" data-i18n="port_open_title">เปิดโพสิชันจำลองใหม่ (Delta-Neutral)</h2>
+        </div>
+        <div class="port-form-grid">
+          <div class="form-group">
+            <label class="form-label" for="portSymbol" data-i18n="label_symbol">เหรียญ</label>
+            <select class="form-input" id="portSymbol"></select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="portExchange" data-i18n="label_exchange">กระดาน</label>
+            <select class="form-input" id="portExchange">
+              <option value="binance">Binance</option>
+              <option value="bybit">Bybit</option>
+              <option value="okx">OKX</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="portCapital" data-i18n="label_capital">เงินทุน (USDT)</label>
+            <input class="form-input num" id="portCapital" type="number" min="100" step="500" value="5000" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="portLeverage">Leverage</label>
+            <select class="form-input num" id="portLeverage">
+              <option value="1" selected>1.0x (Safe)</option>
+              <option value="1.5">1.5x</option>
+              <option value="2">2.0x (Caution)</option>
+              <option value="3">3.0x (High Risk)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="portSpotFee">Spot (bps)</label>
+            <input class="form-input num" id="portSpotFee" type="number" min="0" max="500" step="1" value="10" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="portPerpFee">Perp (bps)</label>
+            <input class="form-input num" id="portPerpFee" type="number" min="0" max="500" step="1" value="5" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="portLabel" data-i18n="label_pos_name">ชื่อโน้ต/แผน</label>
+            <input class="form-input" id="portLabel" type="text" maxlength="100" placeholder="เช่น BTC 1x Carry" data-i18n-placeholder="ph_port_label" />
+          </div>
+          <div class="form-group bt-submit-group">
+            <label class="form-label">&nbsp;</label>
+            <button class="btn btn-primary full-btn" id="portOpenBtn" type="button" data-i18n="btn_open_pos">เปิดโพสิชัน</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Positions Table -->
+      <div class="card table-card">
+        <div class="card-head">
+          <h2 class="card-title" data-i18n="port_list_title">รายการโพสิชันจำลอง</h2>
+          <div class="segmented-group" id="portStatusFilter" role="group">
+            <button class="seg-btn active" data-status="all" type="button" data-i18n="filter_all">ทั้งหมด</button>
+            <button class="seg-btn" data-status="open" type="button" data-i18n="filter_open">เปิดอยู่</button>
+            <button class="seg-btn" data-status="closed" type="button" data-i18n="filter_closed">ปิดแล้ว</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th data-i18n="th_label_pair">แผน / เหรียญ</th>
+                <th data-i18n="th_exchange">กระดาน</th>
+                <th class="num-col" data-i18n="th_capital_lev">ทุน / Lev</th>
+                <th class="num-col" data-i18n="th_entry_px">ราคาเข้า</th>
+                <th class="num-col" data-i18n="th_accrued">Funding สะสม</th>
+                <th class="num-col" data-i18n="th_fees">ค่าธรรมเนียม</th>
+                <th class="num-col" data-i18n="th_net_pnl">Net PnL</th>
+                <th data-i18n="th_status">สถานะ</th>
+                <th class="action-col" data-i18n="th_action">จัดการ</th>
+              </tr>
+            </thead>
+            <tbody id="portPositionsBody">
+              <tr><td colspan="9" class="empty-cell">ยังไม่มีโพสิชันจำลอง</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Accrual Ledger -->
+      <div class="card table-card">
+        <div class="card-head">
+          <h2 class="card-title" data-i18n="port_ledger_title">ประวัติรับ/จ่าย Funding 8 ชม. ล่าสุด</h2>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th data-i18n="th_time">เวลา (ICT)</th>
+                <th data-i18n="th_pair">เหรียญ</th>
+                <th data-i18n="th_exchange">กระดาน</th>
+                <th class="num-col">Funding Rate (8h)</th>
+                <th class="num-col">Mark Price</th>
+                <th class="num-col" data-i18n="th_payment">ยอดรับ/จ่าย (USDT)</th>
+              </tr>
+            </thead>
+            <tbody id="portAccrualsBody">
+              <tr><td colspan="6" class="empty-cell">ยังไม่มีประวัติการรับรอบ Funding</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 5: ALERT WATCHLIST & WEBHOOK ==================== -->
+    <section class="tab-panel" id="tab-alerts">
+      <div class="panel-header-row">
+        <div>
+          <h1 class="page-title" data-i18n="alerts_title">ตั้งเตือน Funding Rate &amp; Webhook</h1>
+          <p class="page-subtitle" data-i18n="alerts_sub">
+            เฝ้าจับจังหวะ APY สูง หรือเตือนทันทีเมื่อ Funding พลิกติดลบ พร้อมทดสอบส่ง Discord / Telegram แบบปลอดภัย
+          </p>
+        </div>
+      </div>
+
+      <!-- Triggered Alerts Callout -->
+      <div class="card triggered-card hidden" id="triggeredAlertsCard">
+        <div class="card-head">
+          <h2 class="card-title" data-i18n="alerts_triggered_title">กฎแจ้งเตือนที่ตรงเงื่อนไขตอนนี้</h2>
+        </div>
+        <div class="triggered-list" id="triggeredAlertsList"></div>
+      </div>
+
+      <div class="charts-grid-2">
+        <!-- Left: Alert Rules -->
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title" data-i18n="alerts_rules_title">สร้างกฎเฝ้าระวัง (Watchlist)</h2>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label class="form-label" for="alertSymbol" data-i18n="label_symbol">เหรียญ</label>
+              <select class="form-input" id="alertSymbol"></select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="alertExchange" data-i18n="label_exchange">กระดาน</label>
+              <select class="form-input" id="alertExchange">
+                <option value="any" data-i18n="ex_any">ทุกกระดาน (Best/Worst)</option>
+                <option value="binance">Binance</option>
+                <option value="bybit">Bybit</option>
+                <option value="okx">OKX</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="form-group">
+              <label class="form-label" for="alertType" data-i18n="label_rule_type">เงื่อนไข</label>
+              <select class="form-input" id="alertType">
+                <option value="high_apy" data-i18n="rule_high_apy">High APY (&gt;= เกณฑ์ %)</option>
+                <option value="negative_funding" data-i18n="rule_neg">Negative Funding (&lt;= เกณฑ์ %)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="alertThreshold" data-i18n="label_threshold">เกณฑ์ APY (%)</label>
+              <input class="form-input num" id="alertThreshold" type="number" step="0.5" value="12" />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="alertNotes" data-i18n="label_notes">บันทึกเพิ่มเติม</label>
+            <input class="form-input" id="alertNotes" type="text" maxlength="200" placeholder="เช่น รอจังหวะเปิด 1x Carry" data-i18n-placeholder="ph_alert_notes" />
+          </div>
+
+          <div class="form-actions-row">
+            <button class="btn btn-primary" id="alertCreateBtn" type="button" data-i18n="btn_add_alert">เพิ่มกฎแจ้งเตือน</button>
+          </div>
+
+          <div class="divider"></div>
+          <div class="alert-rules-list" id="alertRulesList"></div>
+        </div>
+
+        <!-- Right: Webhook Configuration -->
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title" data-i18n="webhook_title">เชื่อมต่อ Webhook (Discord / Telegram)</h2>
+            <span class="source-tag" id="webhookStatusTag">ยังไม่ตั้งค่า</span>
+          </div>
+
+          <div class="security-note" data-i18n="webhook_security_note">
+            ระบบอนุญาตเฉพาะ HTTPS ทางการของ Discord และ Telegram เท่านั้น ปิดกั้น SSRF และซ่อน Token/URL ในทุกคำตอบและข้อความผิดพลาด
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="webhookProvider" data-i18n="label_provider">ผู้ให้บริการ</label>
+            <select class="form-input" id="webhookProvider">
+              <option value="none" data-i18n="prov_none">ปิดการใช้งาน</option>
+              <option value="discord">Discord Webhook</option>
+              <option value="telegram">Telegram Bot</option>
+            </select>
+          </div>
+
+          <div id="webhookDiscordFields" class="hidden">
+            <div class="form-group">
+              <label class="form-label" for="webhookDiscordUrl">Discord Webhook URL</label>
+              <input class="form-input" id="webhookDiscordUrl" type="password" autocomplete="off" placeholder="https://discord.com/api/webhooks/..." />
+              <div class="field-hint num" id="webhookDiscordMasked"></div>
+            </div>
+          </div>
+
+          <div id="webhookTelegramFields" class="hidden">
+            <div class="form-group">
+              <label class="form-label" for="webhookTgToken">Telegram Bot Token</label>
+              <input class="form-input" id="webhookTgToken" type="password" autocomplete="off" placeholder="123456789:AA..." />
+              <div class="field-hint num" id="webhookTgMasked"></div>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="webhookTgChat">Telegram Chat ID</label>
+              <input class="form-input num" id="webhookTgChat" type="text" placeholder="-1001234567890" />
+            </div>
+          </div>
+
+          <div class="form-actions-row">
+            <button class="btn btn-primary" id="webhookSaveBtn" type="button" data-i18n="btn_save_webhook">บันทึกการตั้งค่า</button>
+            <button class="btn btn-outline" id="webhookTestBtn" type="button" data-i18n="btn_test_webhook">ส่งทดสอบจริง</button>
+            <button class="btn btn-outline" id="webhookDryRunBtn" type="button" data-i18n="btn_validate_webhook">ตรวจรูปแบบ</button>
+          </div>
+          <div class="webhook-result hidden" id="webhookTestResult"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Minimalist Footer -->
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <img src="/brand/stupidbot-logo.svg" alt="StupidBot" class="footer-logo" />
+        <span><strong>Stupid Bot</strong> · @nutthawut10 · MIT License · v1.0.0</span>
+      </div>
+      <div class="footer-note" data-i18n="footer_disclaimer">
+        เพื่อการศึกษาและจำลองกลยุทธ์เท่านั้น ไม่ใช่คำแนะนำการลงทุน · ไม่ต้องใช้ Trading API Key
+      </div>
+    </div>
+  </footer>
+
+  <!-- About Modal -->
+  <div class="modal-backdrop hidden" id="aboutModal" role="dialog" aria-modal="true" aria-labelledby="aboutModalTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div class="modal-brand">
+          <img src="/brand/stupidbot-logo.svg" alt="StupidBot" class="modal-logo" />
+          <div>
+            <h2 class="modal-title" id="aboutModalTitle">StupidBot Funding Harvest v1.0</h2>
+            <p class="modal-sub">Delta-Neutral Funding Rate Arbitrage Suite · MIT Open Source</p>
+          </div>
+        </div>
+        <button class="btn btn-ghost btn-icon" id="aboutCloseBtn" type="button" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="about-callout" data-i18n="about_callout">
+          ทำงานทันทีโดยไม่ต้องเชื่อมต่อ Exchange API Key ดึงข้อมูลสาธารณะจริงจาก Binance Futures, Bybit Linear และ OKX Swap พร้อมฐานข้อมูล SQLite บนเครื่องของคุณเอง
+        </div>
+        <ul class="about-list">
+          <li><strong>Live 3-Exchange Scanner:</strong> Binance, Bybit, OKX funding rates, annualized APY, 7d/30d stability score &amp; cross-exchange spread.</li>
+          <li><strong>Real 180-Day Backtester:</strong> Up to 540 real 8h Binance funding settlements + Spot klines with exact fee/slippage bps &amp; zero-lookahead Auto-Guard.</li>
+          <li><strong>Liquidation Guard:</strong> Exact Delta-Neutral position splitter (1x–3x), short-leg liquidation price, surge buffer gauge, and break-even days.</li>
+          <li><strong>Creator:</strong> Nutthawut Meekla — <code>Stupid Bot (@nutthawut10)</code> · <code>github.com/nutthawut10/stupidbot-funding-harvest</code></li>
+        </ul>
+      </div>
+      <div class="modal-foot">
+        <span class="muted-note">Stupid Bot · @nutthawut10 · MIT</span>
+        <button class="btn btn-primary btn-sm" id="aboutOkBtn" type="button" data-i18n="btn_close">ปิด</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js?v=1.0.1"></script>
+</body>
+</html>
