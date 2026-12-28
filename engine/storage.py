@@ -1,5 +1,5 @@
 """
-StupidBot Funding Harvest v1.0 — Frozen-Safe SQLite Storage, Paper Portfolio,
+StupidBot Funding Harvest v1.1.0 — Frozen-Safe SQLite Storage, Paper Portfolio,
 Alert Watchlist, Secure Webhook Test, and Formula-Safe CSV/JSON Export.
 
 Path Resolution Policy (Frozen-Safe from Day 1):
@@ -11,6 +11,7 @@ Path Resolution Policy (Frozen-Safe from Day 1):
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import csv
 import io
 import json
@@ -21,7 +22,7 @@ import sys
 import threading
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 from urllib.parse import urlparse
 
 import httpx
@@ -32,7 +33,7 @@ from engine.exchange_client import (
     normalize_symbol,
 )
 
-_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r", "\n")
 
 _DISCORD_WEBHOOK_RE = re.compile(
     r"^https://(?:ptb\.|canary\.)?(?:discord\.com|discordapp\.com)/api/(?:v\d+/)?webhooks/\d{15,22}/[A-Za-z0-9_\-]{30,120}/?$"
@@ -173,8 +174,19 @@ class FundingHarvestStorage:
         conn.execute("PRAGMA foreign_keys=ON;")
         return conn
 
+    @contextmanager
+    def _session(self) -> Iterator[sqlite3.Connection]:
+        """Thread-safe SQLite session that commits/rolls back AND always closes the handle."""
+        with self._lock:
+            conn = self._connect()
+            try:
+                with conn:
+                    yield conn
+            finally:
+                conn.close()
+
     def _init_schema(self) -> None:
-        with self._lock, self._connect() as conn:
+        with self._session() as conn:
             conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS paper_positions (
@@ -322,7 +334,7 @@ class FundingHarvestStorage:
         clean_notes = (notes or "").strip()[:400]
         now = self._now_ict()
 
-        with self._lock, self._connect() as conn:
+        with self._session() as conn:
             cur = conn.execute(
                 """
                 INSERT INTO paper_positions (
@@ -359,7 +371,7 @@ class FundingHarvestStorage:
 
     def list_positions(self, status: Optional[str] = None, limit: int = 200) -> List[Dict[str, Any]]:
         safe_limit = max(1, min(int(limit), 500))
-        with self._lock, self._connect() as conn:
+        with self._session() as conn:
             if status in ("open", "closed"):
                 rows = conn.execute(
                     "SELECT * FROM paper_positions WHERE status = ? ORDER BY id DESC LIMIT ?",
@@ -373,7 +385,7 @@ class FundingHarvestStorage:
             return [self._position_row_to_dict(r) for r in rows]
 
     def get_position(self, position_id: int) -> Optional[Dict[str, Any]]:
-        with self._lock, self._connect() as conn:
+        with self._session() as conn:
             row = conn.execute(
                 "SELECT * FROM paper_positions WHERE id = ?", (int(position_id),)
             ).fetchone()
@@ -390,7 +402,7 @@ class FundingHarvestStorage:
             raise ValueError("funding_rate and mark_price must be finite (mark_price > 0).")
         now = self._now_ict()
 
-        with self._lock, self._connect() as conn:
+        with self._session() as conn:
             row = conn.execute(
                 "SELECT * FROM paper_positions WHERE id = ?", (int(position_id),)
             ).fetchone()
@@ -452,7 +464,7 @@ class FundingHarvestStorage:
             raise ValueError("exit_price must be a finite number > 0.")
         now = self._now_ict()
 
-        with self._lock, self._connect() as conn:
+        with self._session() as conn:
             row = conn.execute(
                 "SELECT * FROM paper_positions WHERE id = ?", (int(position_id),)
             ).fetchone()
@@ -489,7 +501,7 @@ class FundingHarvestStorage:
             return self._position_row_to_dict(updated)
 
     def delete_position(self, position_id: int) -> bool:
-        with self._lock, self._connect() as conn:
+        with self._session() as conn:
             cur = conn.execute(
                 "DELETE FROM paper_positions WHERE id = ?", (int(position_id),)
             )
@@ -499,7 +511,7 @@ class FundingHarvestStorage:
         self, position_id: Optional[int] = None, limit: int = 100
     ) -> List[Dict[str, Any]]:
         safe_limit = max(1, min(int(limit), 500))
-        with self._lock, self._connect() as conn:
+        with self._session() as conn:
             if position_id is not None:
                 rows = conn.execute(
                     "SELECT * FROM funding_accruals WHERE position_id = ? ORDER BY id DESC LIMIT ?",
@@ -584,7 +596,7 @@ class FundingHarvestStorage:
             raise ValueError("threshold_apy_pct must be finite.")
 
         now = self._now_ict()
-        with self._lock, self._connect() as conn:
+        with self._session() as conn:
             cur = conn.execute(
                 """
                 INSERT INTO alert_rules (
@@ -599,12 +611,12 @@ class FundingHarvestStorage:
             return self._alert_row_to_dict(row)
 
     def list_alerts(self) -> List[Dict[str, Any]]:
-        with self._lock, self._connect() as conn:
+        with self._session() as conn:
             rows = conn.execute("SELECT * FROM alert_rules ORDER BY id DESC").fetchall()
             return [self._alert_row_to_dict(r) for r in rows]
 
     def toggle_alert(self, alert_id: int, enabled: bool) -> Optional[Dict[str, Any]]:
-        with self._lock, self._connect() as conn:
+        with self._session() as conn:
             cur = conn.execute(
                 "UPDATE alert_rules SET enabled = ? WHERE id = ?",
                 (1 if enabled else 0, int(alert_id)),
@@ -615,7 +627,7 @@ class FundingHarvestStorage:
             return self._alert_row_to_dict(row)
 
     def delete_alert(self, alert_id: int) -> bool:
-        with self._lock, self._connect() as conn:
+        with self._session() as conn:
             cur = conn.execute("DELETE FROM alert_rules WHERE id = ?", (int(alert_id),))
             return cur.rowcount > 0
 
@@ -658,7 +670,7 @@ class FundingHarvestStorage:
                 hit = True
 
             if hit:
-                with self._lock, self._connect() as conn:
+                with self._session() as conn:
                     conn.execute(
                         "UPDATE alert_rules SET last_triggered_at = ? WHERE id = ?",
                         (now, rule["id"]),
@@ -680,7 +692,7 @@ class FundingHarvestStorage:
     # Optional Discord / Telegram Webhook Config & Masked Safe Test
     # ------------------------------------------------------------------
     def get_webhook_config(self, masked: bool = True) -> Dict[str, Any]:
-        with self._lock, self._connect() as conn:
+        with self._session() as conn:
             row = conn.execute("SELECT * FROM webhook_settings WHERE id = 1").fetchone()
             if not row:
                 return {
@@ -718,11 +730,18 @@ class FundingHarvestStorage:
         telegram_bot_token: str = "",
         telegram_chat_id: str = "",
     ) -> Dict[str, Any]:
+        # Preserve an already-saved Telegram bot token when updating only chat_id
+        effective_token = (telegram_bot_token or "").strip()
+        if (provider or "").strip().lower() == "telegram" and not effective_token:
+            existing = self.get_webhook_config(masked=False)
+            if existing.get("telegram_bot_token_raw"):
+                effective_token = str(existing["telegram_bot_token_raw"])
+
         prov, url, tok, chat = validate_webhook_target(
-            provider, webhook_url, telegram_bot_token, telegram_chat_id
+            provider, webhook_url, effective_token, telegram_chat_id
         )
         now = self._now_ict()
-        with self._lock, self._connect() as conn:
+        with self._session() as conn:
             conn.execute(
                 """
                 INSERT INTO webhook_settings (id, provider, webhook_url, telegram_bot_token, telegram_chat_id, updated_at)
@@ -769,7 +788,7 @@ class FundingHarvestStorage:
 
         prov, url, tok, chat = validate_webhook_target(prov, url, tok, chat)
         msg_text = (
-            "[StupidBot Funding Harvest v1.0] Test Alert OK — "
+            "[StupidBot Funding Harvest v1.1.0] Test Alert OK — "
             f"Connected at {self._now_ict()} (Zero Trading API Keys)"
         )
 
@@ -883,7 +902,7 @@ class FundingHarvestStorage:
     def export_portfolio_json(self) -> Dict[str, Any]:
         return {
             "app": "StupidBot Funding Harvest",
-            "version": "1.0.0",
+            "version": "1.1.0",
             "exported_at": self._now_ict(),
             "summary": self.get_portfolio_summary(),
             "positions": self.list_positions(limit=500),

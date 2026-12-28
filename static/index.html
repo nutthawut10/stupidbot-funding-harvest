@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>StupidBot Funding Harvest — Delta-Neutral Funding Rate Arbitrage</title>
   <link rel="icon" type="image/svg+xml" href="/brand/favicon.svg" />
-  <link rel="stylesheet" href="/static/styles.css?v=1.0.1" />
+  <link rel="stylesheet" href="/static/styles.css?v=1.1.0" />
   <script src="/static/vendor/echarts.min.js"></script>
 </head>
 <body>
@@ -18,6 +18,7 @@
           <strong class="brand-name">StupidBot</strong>
           <span class="brand-sep">/</span>
           <span class="brand-product">Funding Harvest</span>
+          <span class="brand-version" aria-label="Version">v1.1.0</span>
         </span>
       </div>
 
@@ -574,6 +575,10 @@
             <input class="form-input num" id="portPerpFee" type="number" min="0" max="500" step="1" value="5" />
           </div>
           <div class="form-group">
+            <label class="form-label" for="portSlippage">Slip (bps)</label>
+            <input class="form-input num" id="portSlippage" type="number" min="0" max="500" step="1" value="3" />
+          </div>
+          <div class="form-group port-label-group">
             <label class="form-label" for="portLabel" data-i18n="label_pos_name">ชื่อโน้ต/แผน</label>
             <input class="form-input" id="portLabel" type="text" maxlength="100" placeholder="เช่น BTC 1x Carry" data-i18n-placeholder="ph_port_label" />
           </div>
@@ -766,7 +771,7 @@
     <div class="footer-inner">
       <div class="footer-brand">
         <img src="/brand/stupidbot-logo.svg" alt="StupidBot" class="footer-logo" />
-        <span><strong>Stupid Bot</strong> · @nutthawut10 · MIT License · v1.0.0</span>
+        <span><strong>Stupid Bot</strong> · @nutthawut10 · MIT License · v1.1.0</span>
       </div>
       <div class="footer-note" data-i18n="footer_disclaimer">
         เพื่อการศึกษาและจำลองกลยุทธ์เท่านั้น ไม่ใช่คำแนะนำการลงทุน · ไม่ต้องใช้ Trading API Key
@@ -781,7 +786,7 @@
         <div class="modal-brand">
           <img src="/brand/stupidbot-logo.svg" alt="StupidBot" class="modal-logo" />
           <div>
-            <h2 class="modal-title" id="aboutModalTitle">StupidBot Funding Harvest v1.0</h2>
+            <h2 class="modal-title" id="aboutModalTitle">StupidBot Funding Harvest v1.1.0</h2>
             <p class="modal-sub">Delta-Neutral Funding Rate Arbitrage Suite · MIT Open Source</p>
           </div>
         </div>
@@ -795,16 +800,17 @@
           <li><strong>Live 3-Exchange Scanner:</strong> Binance, Bybit, OKX funding rates, annualized APY, 7d/30d stability score &amp; cross-exchange spread.</li>
           <li><strong>Real 180-Day Backtester:</strong> Up to 540 real 8h Binance funding settlements + Spot klines with exact fee/slippage bps &amp; zero-lookahead Auto-Guard.</li>
           <li><strong>Liquidation Guard:</strong> Exact Delta-Neutral position splitter (1x–3x), short-leg liquidation price, surge buffer gauge, and break-even days.</li>
+          <li><strong>Tutorial (YouTube EP.4):</strong> <a href="https://youtu.be/nvWQEhDg6o8" target="_blank" rel="noopener noreferrer" class="about-link">https://youtu.be/nvWQEhDg6o8</a></li>
           <li><strong>Creator:</strong> Nutthawut Meekla — <code>Stupid Bot (@nutthawut10)</code> · <code>github.com/nutthawut10/stupidbot-funding-harvest</code></li>
         </ul>
       </div>
       <div class="modal-foot">
-        <span class="muted-note">Stupid Bot · @nutthawut10 · MIT</span>
+        <span class="muted-note">Stupid Bot · @nutthawut10 · v1.1.0 · MIT</span>
         <button class="btn btn-primary btn-sm" id="aboutOkBtn" type="button" data-i18n="btn_close">ปิด</button>
       </div>
     </div>
   </div>
 
-  <script src="/static/app.js?v=1.0.1"></script>
+  <script src="/static/app.js?v=1.1.0"></script>
 </body>
 </html>

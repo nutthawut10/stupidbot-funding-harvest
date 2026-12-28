@@ -1,0 +1,39 @@
+# UTF-8
+#
+# PyInstaller Windows PE VERSIONINFO for StupidBot Funding Harvest v1.1.0
+# Provides complete publisher/product metadata to improve Windows trust and
+# lower antivirus false-positive rates on unsigned open-source builds.
+
+VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers=(1, 1, 0, 0),
+    prodvers=(1, 1, 0, 0),
+    mask=0x3f,
+    flags=0x0,
+    OS=0x40004,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0)
+  ),
+  kids=[
+    StringFileInfo(
+      [
+        StringTable(
+          '040904B0',
+          [
+            StringStruct('CompanyName', 'Stupid Bot (@nutthawut10)'),
+            StringStruct('FileDescription', 'StupidBot Funding Harvest — Delta-Neutral Funding Rate Arbitrage Suite'),
+            StringStruct('FileVersion', '1.1.0.0'),
+            StringStruct('InternalName', 'StupidBot_Funding_Harvest'),
+            StringStruct('LegalCopyright', 'Copyright (c) 2026 Nutthawut Meekla (Stupid Bot @nutthawut10) — MIT License'),
+            StringStruct('OriginalFilename', 'StupidBot_Funding_Harvest_v1.1.0.exe'),
+            StringStruct('ProductName', 'StupidBot Funding Harvest'),
+            StringStruct('ProductVersion', '1.1.0'),
+            StringStruct('Comments', '100% Free & Open-Source (MIT) — Zero Exchange API Keys Required — https://github.com/nutthawut10/stupidbot-funding-harvest'),
+          ]
+        )
+      ]
+    ),
+    VarFileInfo([VarStruct('Translation', [1033, 1200])])
+  ]
+)

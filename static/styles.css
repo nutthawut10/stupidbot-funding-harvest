@@ -1,5 +1,5 @@
 /* ==========================================================================
-   StupidBot Funding Harvest v1.0 — Refined Swiss-Modern Light Fintech UI
+   StupidBot Funding Harvest v1.1.0 — Refined Swiss-Modern Light Fintech UI
    Canvas #F7F8FA | Surface #FFFFFF | Border #E5E7EB | Accent #1E40AF
    Semantic PnL Only: Emerald #047857 / Crimson #B91C1C
    Local Bundled Prompt TTF (400-900) | 0px Horizontal Overflow (1920/1366/390)
@@ -192,6 +192,20 @@ button, input, select, textarea {
   font-size: 13px;
   font-weight: 500;
   color: var(--cobalt);
+}
+
+.brand-version {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--cobalt-tint);
+  border: 1px solid var(--cobalt-border);
+  color: var(--cobalt);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.01em;
 }
 
 .main-nav {
@@ -549,16 +563,16 @@ button, input, select, textarea {
 
 .chart-box {
   width: 100%;
-  height: 270px;
+  height: 298px;
 }
 .chart-tall {
-  height: 310px;
+  height: 334px;
 }
 .chart-heatmap {
-  height: 280px;
+  height: 312px;
 }
 .chart-gauge {
-  height: 235px;
+  height: 266px;
 }
 
 /* ---- Exchange Health Pills ---- */
@@ -658,7 +672,7 @@ button, input, select, textarea {
 
 .port-form-grid {
   display: grid;
-  grid-template-columns: 126px 108px 112px 138px 88px 88px minmax(150px, 1fr) 124px;
+  grid-template-columns: 122px 104px 106px 132px 82px 82px 82px minmax(140px, 1fr) 118px;
   gap: 10px;
   align-items: end;
 }
@@ -1182,6 +1196,15 @@ button, input, select, textarea {
   border-radius: 4px;
   color: var(--text-primary);
 }
+.about-link {
+  color: var(--cobalt);
+  font-weight: 500;
+  text-decoration: none;
+  word-break: break-all;
+}
+.about-link:hover {
+  text-decoration: underline;
+}
 .modal-foot {
   display: flex;
   align-items: center;
@@ -1223,7 +1246,7 @@ button, input, select, textarea {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .port-form-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -1304,9 +1327,22 @@ button, input, select, textarea {
   }
   .bt-form-grid,
   .port-form-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
   }
-  .port-form-grid .form-group:nth-child(7),
+  .bt-form-grid > .form-group:nth-child(-n+4),
+  .port-form-grid > .form-group:nth-child(-n+4) {
+    grid-column: span 3;
+  }
+  .bt-form-grid > .form-group:nth-child(5),
+  .bt-form-grid > .form-group:nth-child(6),
+  .bt-form-grid > .form-group:nth-child(7),
+  .port-form-grid > .form-group:nth-child(5),
+  .port-form-grid > .form-group:nth-child(6),
+  .port-form-grid > .form-group:nth-child(7) {
+    grid-column: span 2;
+  }
+  .bt-form-grid > .toggle-group,
+  .port-form-grid > .port-label-group,
   .bt-submit-group {
     grid-column: 1 / -1;
   }
@@ -1324,11 +1360,17 @@ button, input, select, textarea {
   .toolbar-right {
     width: 100%;
   }
-  .chart-box, .chart-tall, .chart-heatmap {
-    height: 240px;
+  .chart-box {
+    height: 268px;
+  }
+  .chart-tall {
+    height: 286px;
+  }
+  .chart-heatmap {
+    height: 288px;
   }
   .chart-gauge {
-    height: 215px;
+    height: 242px;
   }
   .card {
     padding: 12px;

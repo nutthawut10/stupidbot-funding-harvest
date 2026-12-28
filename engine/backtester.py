@@ -1,5 +1,5 @@
 """
-StupidBot Funding Harvest v1.0 — Real 180-Day Historical Funding Backtester.
+StupidBot Funding Harvest v1.1.0 — Real 180-Day Historical Funding Backtester.
 
 Fetches REAL historical 8-hour funding settlements from Binance `/fapi/v1/fundingRate`
 (up to 540 records = 180 days) + REAL Spot 8-hour klines (`/api/v3/klines`), and

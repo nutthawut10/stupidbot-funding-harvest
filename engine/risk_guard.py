@@ -1,5 +1,5 @@
 """
-StupidBot Funding Harvest v1.0 — Delta-Neutral Risk & Liquidation Guard Calculator.
+StupidBot Funding Harvest v1.1.0 — Delta-Neutral Risk & Liquidation Guard Calculator.
 
 Exact institutional Cash-and-Carry position sizing:
   - Total Capital C splits into:

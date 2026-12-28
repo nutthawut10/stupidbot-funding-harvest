@@ -1,5 +1,5 @@
 """
-StupidBot Funding Harvest v1.0 — Live Multi-Exchange Funding Rate Scanner.
+StupidBot Funding Harvest v1.1.0 — Live Multi-Exchange Funding Rate Scanner.
 
 Concurrently fetches REAL public funding rates, next funding countdowns,
 mark/index prices, spot-perp basis %, 24h volume, and open interest from:
@@ -392,7 +392,7 @@ class ExchangeClient:
         prefer_offline: bool = False,
         scanner_ttl_sec: float = 30.0,
         history_ttl_sec: float = 300.0,
-        timeout_sec: float = 8.0,
+        timeout_sec: float = 10.0,
     ) -> None:
         self.prefer_offline = bool(prefer_offline)
         self.scanner_ttl_sec = float(scanner_ttl_sec)
@@ -406,7 +406,7 @@ class ExchangeClient:
         self._spot_klines_cache: Dict[Tuple[str, int], Tuple[float, Dict[int, float], str]] = {}
 
         self._headers = {
-            "User-Agent": "StupidBotFundingHarvest/1.0 (+https://github.com/nutthawut10/stupidbot-funding-harvest)",
+            "User-Agent": "StupidBotFundingHarvest/1.1.0 (+https://github.com/nutthawut10/stupidbot-funding-harvest)",
             "Accept": "application/json",
         }
 
@@ -472,6 +472,10 @@ class ExchangeClient:
                 t = tick_map.get(sym, {})
                 mark = safe_float(p.get("markPrice"), 0.0)
                 idx = safe_float(p.get("indexPrice"), mark)
+                if mark <= 0.0:
+                    mark = idx
+                if mark <= 0.0:
+                    continue
                 rate = safe_float(p.get("lastFundingRate"), 0.0)
                 next_ms = safe_int(p.get("nextFundingTime"), compute_next_8h_settlement_ms(now_ms))
                 basis_pct = ((mark - idx) / idx * 100.0) if idx > 0 else 0.0
@@ -540,6 +544,10 @@ class ExchangeClient:
                     continue
                 mark = safe_float(item.get("markPrice"), safe_float(item.get("lastPrice"), 0.0))
                 idx = safe_float(item.get("indexPrice"), mark)
+                if mark <= 0.0:
+                    mark = idx
+                if mark <= 0.0:
+                    continue
                 rate = safe_float(item.get("fundingRate"), 0.0)
                 interval_h = safe_float(item.get("fundingIntervalHour"), 8.0)
                 if interval_h <= 0:
@@ -624,25 +632,31 @@ class ExchangeClient:
                 except Exception:
                     pass
 
-                # Fetch funding rates concurrently for the 12 allowlisted SWAPs
+                # Fetch funding rates concurrently for the 12 allowlisted SWAPs (4 workers avoids OKX 20/2s burst limit)
                 fr_map: Dict[str, Dict[str, Any]] = {}
 
                 def _get_fr(spec: Dict[str, Any]) -> Tuple[str, Optional[Dict[str, Any]]]:
-                    try:
-                        r = client.get(
-                            "https://www.okx.com/api/v5/public/funding-rate",
-                            params={"instId": spec["okx_id"]},
-                            timeout=5.0,
-                        )
-                        if r.status_code == 200:
-                            data = r.json().get("data", [])
-                            if data and isinstance(data[0], dict):
-                                return spec["symbol"], data[0]
-                    except Exception:
-                        pass
+                    for attempt in range(2):
+                        try:
+                            r = client.get(
+                                "https://www.okx.com/api/v5/public/funding-rate",
+                                params={"instId": spec["okx_id"]},
+                                timeout=6.0,
+                            )
+                            if r.status_code == 200:
+                                data = r.json().get("data", [])
+                                if data and isinstance(data[0], dict):
+                                    return spec["symbol"], data[0]
+                            if r.status_code == 429 and attempt == 0:
+                                time.sleep(0.35)
+                                continue
+                        except Exception:
+                            if attempt == 0:
+                                time.sleep(0.2)
+                                continue
                     return spec["symbol"], None
 
-                with ThreadPoolExecutor(max_workers=6) as pool:
+                with ThreadPoolExecutor(max_workers=4) as pool:
                     for sym, fr_item in pool.map(_get_fr, SUPPORTED_PAIRS):
                         if fr_item is not None:
                             fr_map[sym] = fr_item
@@ -659,6 +673,10 @@ class ExchangeClient:
                 mark = safe_float(t_item.get("last"), 0.0)
                 open24 = safe_float(t_item.get("open24h"), mark)
                 idx = idx_map.get(spec["okx_index"], 0.0)
+                if mark <= 0.0:
+                    mark = idx
+                if mark <= 0.0:
+                    continue
                 premium = safe_float(fr_item.get("premium"), 0.0)
                 if idx <= 0 and mark > 0:
                     idx = mark / (1.0 + premium) if abs(premium) < 0.25 else mark
@@ -986,13 +1004,14 @@ class ExchangeClient:
             with self._lock:
                 if self._scanner_cache is not None:
                     cached_ts, cached_data = self._scanner_cache
-                    if (now - cached_ts) < self.scanner_ttl_sec:
+                    now_ms = int(time.time() * 1000)
+                    next_ms = int(cached_data.get("next_funding_ms", 0))
+                    if (now - cached_ts) < self.scanner_ttl_sec and (next_ms <= 0 or now_ms < next_ms):
                         # Update countdown dynamically on cache hit
                         out = dict(cached_data)
-                        now_ms = int(time.time() * 1000)
                         out["cache_hit"] = True
                         out["countdown_sec"] = max(
-                            0, int((int(out["next_funding_ms"]) - now_ms) / 1000)
+                            0, int((next_ms - now_ms) / 1000)
                         )
                         return out
 
@@ -1179,12 +1198,14 @@ class ExchangeClient:
                 resp.raise_for_status()
                 raw = resp.json()
                 if isinstance(raw, list):
+                    eight_h_ms = 8 * 3600 * 1000
                     for candle in raw:
                         if isinstance(candle, list) and len(candle) >= 5:
                             open_ts = safe_int(candle[0], 0)
                             close_px = safe_float(candle[4], 0.0)
                             if open_ts > 0 and close_px > 0:
-                                klines_map[open_ts] = close_px
+                                # Key candle close price by its exact 8h close boundary (zero lookahead)
+                                klines_map[open_ts + eight_h_ms] = close_px
 
             if len(klines_map) >= 15:
                 with self._lock:

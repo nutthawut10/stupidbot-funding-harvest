@@ -1,5 +1,5 @@
 """
-Comprehensive Automated Test Suite for StupidBot Funding Harvest v1.0.
+Comprehensive Automated Test Suite for StupidBot Funding Harvest v1.1.0.
 
 Covers:
   1. Symbol & exchange strict allowlist normalization (valid + injection rejection)
@@ -8,25 +8,33 @@ Covers:
   4. Real 180-Day Historical Funding Backtester math, zero-fee preservation, zero-lookahead Auto-Guard,
      short-leg liquidation stress, Buy & Hold comparison, and Monthly Heatmap matrix
   5. Frozen-safe PyInstaller path resolution (`BUNDLE_DIR == _MEIPASS` vs `RUNTIME_DIR == exe_parent`)
-  6. SQLite Paper Portfolio CRUD + 8h funding accrual + persistence across restart
+  6. SQLite Paper Portfolio CRUD + 8h funding accrual + persistence across restart + handle cleanup
   7. Alert Watchlist CRUD + live evaluation + Webhook strict SSRF validation, secret masking & error scrubbing
-  8. CSV Formula-Injection neutralization (`=`, `+`, `-`, `@`, leading space) & clean JSON export
+  8. CSV Formula-Injection neutralization (`=`, `+`, `-`, `@`, `\t`, `\r`, `\n`, leading space) & clean JSON export
   9. Strict Pydantic v2 NaN/Infinity rejection -> clean HTTP 422 (zero HTTP 500s)
- 10. All FastAPI REST endpoints + HTML/static/brand serving + launcher port picker
- 11. ExchangeClient resilience when an individual exchange fails
+ 10. All FastAPI REST endpoints + HTML/static/brand serving + empty-body POST resilience
+ 11. ExchangeClient resilience (partial failure, cache rollover at settlement boundary)
+ 12. Windows v1.1.0 Packaging Hardening (strict 127.0.0.1 bind, certifi SSL env, None stdout guard,
+     app.manifest XML, version_info.txt PE spec, build_exe.py --noupx / Portable ZIP config, v1.1.0 parity)
+ 13. Frontend 6-chart data label & axis title static verification
 """
 
 from __future__ import annotations
 
 import json
 import math
+import os
 import socket
+import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import create_app
+import build_exe
+import launcher
+from app.main import APP_VERSION, create_app
 from engine.backtester import _simulate_delta_neutral_leg, run_funding_backtest
 from engine.exchange_client import (
     ALL_SYMBOLS,
@@ -584,3 +592,219 @@ def test_launcher_port_picker_skips_occupied_port() -> None:
         chosen = pick_available_port("127.0.0.1", preferred_port=busy_port, fallback_end=busy_port + 5)
         assert chosen != busy_port
         assert busy_port < chosen <= busy_port + 5
+
+
+# ------------------------------------------------------------------
+# 9. v1.1.0 Version Consistency, Packaging Hardening & Chart Contracts
+# ------------------------------------------------------------------
+def test_version_1_1_0_consistency_across_api_and_static(client: TestClient) -> None:
+    assert APP_VERSION == "1.1.0"
+    assert launcher.APP_VERSION == "1.1.0"
+    assert build_exe.APP_VERSION == "1.1.0"
+
+    r_health = client.get("/api/health")
+    assert r_health.status_code == 200
+    assert r_health.json()["version"] == "1.1.0"
+
+    r_json = client.get("/api/export/portfolio.json")
+    assert r_json.status_code == 200
+    assert r_json.json()["version"] == "1.1.0"
+
+    r_home = client.get("/")
+    assert r_home.status_code == 200
+    assert "v1.1.0" in r_home.text
+    assert "/static/styles.css?v=1.1.0" in r_home.text
+    assert "/static/app.js?v=1.1.0" in r_home.text
+    assert "https://youtu.be/nvWQEhDg6o8" in r_home.text
+
+
+def test_launcher_hardening_loopback_ssl_and_none_stdout(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Strictly binds 127.0.0.1 (never 0.0.0.0)
+    assert launcher.BIND_HOST == "127.0.0.1"
+    args = launcher.parse_args(["--no-browser", "--port", "8045"])
+    assert args.no_browser is True
+    assert args.port == 8045
+    assert not hasattr(args, "host")
+
+    # SSL cert bundle configuration via certifi
+    monkeypatch.delenv("SSL_CERT_FILE", raising=False)
+    monkeypatch.delenv("REQUESTS_CA_BUNDLE", raising=False)
+    ca_path = launcher._configure_ssl_certs()
+    assert ca_path is not None and Path(ca_path).exists()
+    assert os.environ.get("SSL_CERT_FILE") == ca_path
+    assert os.environ.get("REQUESTS_CA_BUNDLE") == ca_path
+
+    # Safe UTF-8 stream guard when stdout/stderr are None (windowless Windows launch)
+    orig_out, orig_err = sys.stdout, sys.stderr
+    try:
+        monkeypatch.setattr(sys, "stdout", None)
+        monkeypatch.setattr(sys, "stderr", None)
+        launcher._configure_console_utf8()
+        assert sys.stdout is not None
+        assert sys.stderr is not None
+    finally:
+        if sys.stdout not in (None, orig_out):
+            sys.stdout.close()
+        if sys.stderr not in (None, orig_err):
+            sys.stderr.close()
+        sys.stdout = orig_out
+        sys.stderr = orig_err
+
+
+def test_windows_packaging_manifest_version_info_and_build_script() -> None:
+    repo_root = Path(__file__).resolve().parent.parent
+
+    # 1. app.manifest must be valid XML with asInvoker + Win10/11 GUID + PerMonitorV2
+    manifest_path = repo_root / "app.manifest"
+    assert manifest_path.exists()
+    xml_text = manifest_path.read_text(encoding="utf-8")
+    root = ET.fromstring(xml_text)
+    assert root.tag.endswith("assembly")
+    assert 'level="asInvoker"' in xml_text
+    assert "{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}" in xml_text
+    assert "PerMonitorV2" in xml_text
+    assert 'version="1.1.0.0"' in xml_text
+
+    # 2. version_info.txt must parse cleanly with PyInstaller-style evaluator
+    ver_path = repo_root / "version_info.txt"
+    assert ver_path.exists()
+    ver_text = ver_path.read_text(encoding="utf-8")
+    assert "filevers=(1, 1, 0, 0)" in ver_text
+    assert "Stupid Bot (@nutthawut10)" in ver_text
+    assert "StupidBot_Funding_Harvest_v1.1.0.exe" in ver_text
+    eval_ns = {
+        "VSVersionInfo": lambda **kw: kw,
+        "FixedFileInfo": lambda **kw: kw,
+        "StringFileInfo": lambda kids: kids,
+        "StringTable": lambda lang, entries: (lang, entries),
+        "StringStruct": lambda k, v: (k, v),
+        "VarFileInfo": lambda kids: kids,
+        "VarStruct": lambda k, v: (k, v),
+    }
+    parsed = eval(compile(ver_text, str(ver_path), "eval"), {"__builtins__": {}}, eval_ns)
+    assert parsed["ffi"]["filevers"] == (1, 1, 0, 0)
+
+    # 3. build_exe.py uses Drive D default, --noupx, manifest, version-file, icon & Portable ZIP
+    assert str(build_exe.DEFAULT_DIST_DIR).startswith(r"D:\stupidbot-render\exe_build\funding_harvest")
+    cmd_one = build_exe._base_pyinstaller_cmd(
+        build_exe.DEFAULT_DIST_DIR, build_exe.DEFAULT_WORK_DIR, onefile=True
+    )
+    cmd_dir = build_exe._base_pyinstaller_cmd(
+        build_exe.DEFAULT_DIST_DIR, build_exe.DEFAULT_WORK_DIR, onefile=False
+    )
+    for cmd in (cmd_one, cmd_dir):
+        assert "--noupx" in cmd
+        assert "--manifest" in cmd
+        assert "--version-file" in cmd
+        assert "--icon" in cmd
+        assert "--collect-data" in cmd
+        assert "certifi" in cmd
+    assert "--onefile" in cmd_one
+    assert "--onedir" in cmd_dir
+
+    readme_win = build_exe.build_readme_windows_text()
+    assert "v1.1.0" in readme_win
+    assert "https://youtu.be/nvWQEhDg6o8" in readme_win
+    assert "More info" in readme_win
+
+
+def test_storage_session_closes_handles_and_telegram_chat_update(tmp_path: Path) -> None:
+    db_file = tmp_path / "cleanup_test.db"
+    store = FundingHarvestStorage(db_path=db_file)
+
+    # Save Telegram config, then update chat_id alone (blank token preserves saved token)
+    tok = "123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZ12345"
+    saved1 = store.save_webhook_config(
+        provider="telegram",
+        telegram_bot_token=tok,
+        telegram_chat_id="-1001111111111",
+    )
+    assert saved1["configured"] is True
+    assert tok not in json.dumps(saved1)
+
+    saved2 = store.save_webhook_config(
+        provider="telegram",
+        telegram_bot_token="",
+        telegram_chat_id="-1002222222222",
+    )
+    assert saved2["configured"] is True
+    assert saved2["telegram_chat_id"] == "-1002222222222"
+    assert tok not in json.dumps(saved2)
+
+    # CSV multiline injection check
+    assert sanitize_csv_cell("\n=CMD()") == "'\n=CMD()"
+
+    # Verify DB file is not locked by leaked sqlite3 connections
+    db_file.unlink()
+    assert not db_file.exists()
+
+
+def test_portfolio_empty_body_accrue_and_close_and_cache_rollover(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r_open = client.post(
+        "/api/portfolio/positions",
+        json={"symbol": "BTCUSDT", "exchange": "binance", "capital_usdt": 5000, "slippage_bps": 0},
+    )
+    assert r_open.status_code == 201
+    pid = r_open.json()["position"]["id"]
+    assert r_open.json()["position"]["slippage_bps"] == 0.0
+
+    # Empty POST body (no JSON) works cleanly
+    assert client.post(f"/api/portfolio/positions/{pid}/accrue").status_code == 200
+    assert client.post(f"/api/portfolio/positions/{pid}/close").status_code == 200
+
+    # Cache rollover: stale cached scanner whose next_funding_ms already elapsed must refresh
+    ec = ExchangeClient(prefer_offline=False, scanner_ttl_sec=60.0)
+    calls = {"n": 0}
+    fake_bin = {
+        "BTCUSDT": {
+            "exchange": "binance",
+            "available": True,
+            "funding_rate": 0.0001,
+            "funding_rate_pct": 0.01,
+            "funding_rate_bps": 1.0,
+            "apy_pct": 10.95,
+            "interval_hours": 8.0,
+            "mark_price": 85000.0,
+            "index_price": 85000.0,
+            "basis_pct": 0.0,
+            "volume_24h_usd": 1e9,
+            "oi_usd": 5e8,
+            "change_24h_pct": 0.0,
+            "next_funding_ms": 1000,  # Already in the past!
+            "countdown_sec": 0,
+            "next_funding_ict": "07:00 ICT",
+        }
+    }
+
+    def _fake_bin() -> tuple:
+        calls["n"] += 1
+        return fake_bin, {"status": "online", "pairs": 1, "latency_ms": 10, "error": None}
+
+    monkeypatch.setattr(ec, "_fetch_binance_live", _fake_bin)
+    monkeypatch.setattr(ec, "_fetch_bybit_live", lambda: ({}, {"status": "offline", "pairs": 0, "latency_ms": 1, "error": "x"}))
+    monkeypatch.setattr(ec, "_fetch_okx_live", lambda: ({}, {"status": "offline", "pairs": 0, "latency_ms": 1, "error": "x"}))
+    monkeypatch.setattr(ec, "_get_stability_for_symbol", lambda sym, force_offline=False: compute_stability_metrics([0.0001] * 30))
+
+    ec.get_live_scanner(force_refresh=False)
+    ec.get_live_scanner(force_refresh=False)
+    assert calls["n"] == 2  # Must NOT return stale past-settlement cache!
+
+
+def test_frontend_all_6_charts_have_data_labels_and_axis_titles() -> None:
+    repo_root = Path(__file__).resolve().parent.parent
+    js_text = (repo_root / "static" / "app.js").read_text(encoding="utf-8")
+    assert "labelLayout: { hideOverlap: true }" in js_text
+    assert "endLabel:" in js_text
+    assert "markPoint:" in js_text
+    assert 'moveOverlap: "shiftY"' in js_text
+    assert "splitNumber: 4" in js_text
+    assert 'position: "outside"' in js_text
+    assert "labelLine:" in js_text
+    assert "darkBg ?" in js_text
+    assert "Annualized APY (%)" in js_text
+    assert "Portfolio Equity (USDT)" in js_text
+    assert "Week of Month" in js_text
+    assert "escapeHtml" in js_text
+    assert "parseNumOrDefault" in js_text

@@ -1,5 +1,5 @@
 """
-StupidBot Funding Harvest v1.0 — FastAPI Backend Application.
+StupidBot Funding Harvest v1.1.0 — FastAPI Backend Application.
 
 100% Free & Open-Source (MIT) Delta-Neutral Funding Rate Arbitrage Suite
 by Stupid Bot (@nutthawut10). Works immediately with ZERO API Keys!
@@ -74,7 +74,7 @@ from engine.storage import (
     scrub_sensitive_text,
 )
 
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
 
 
 class FundingAppState:
@@ -105,7 +105,7 @@ def create_app(
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origin_regex=r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$",
         allow_credentials=False,
         allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["*"],
@@ -313,11 +313,14 @@ def create_app(
     async def api_get_portfolio(
         status: Optional[str] = Query(default=None, pattern="^(open|closed)$"),
     ) -> Dict[str, Any]:
-        return {
-            "summary": state.storage.get_portfolio_summary(),
-            "positions": state.storage.list_positions(status=status, limit=200),
-            "accruals": state.storage.list_accruals(limit=80),
-        }
+        def _load() -> Dict[str, Any]:
+            return {
+                "summary": state.storage.get_portfolio_summary(),
+                "positions": state.storage.list_positions(status=status, limit=200),
+                "accruals": state.storage.list_accruals(limit=80),
+            }
+
+        return await asyncio.to_thread(_load)
 
     @app.post("/api/portfolio/positions", status_code=201)
     async def api_open_position(req: OpenPositionRequest) -> Dict[str, Any]:
@@ -355,8 +358,10 @@ def create_app(
 
     @app.post("/api/portfolio/positions/{position_id}/accrue")
     async def api_accrue_position(
-        position_id: int, req: AccrueSettlementRequest
+        position_id: int, req: Optional[AccrueSettlementRequest] = None
     ) -> Dict[str, Any]:
+        body = req if req is not None else AccrueSettlementRequest()
+
         def _accrue() -> Dict[str, Any]:
             pos = state.storage.get_position(position_id)
             if not pos:
@@ -364,11 +369,11 @@ def create_app(
             if pos["status"] != "open":
                 raise HTTPException(status_code=400, detail=f"Position {position_id} is already closed.")
 
-            rate = req.funding_rate
-            mark_px = req.mark_price
+            rate = body.funding_rate
+            mark_px = body.mark_price
             if rate is None or mark_px is None:
                 snap = state.exchange.get_pair_snapshot(
-                    pos["symbol"], force_offline=req.force_offline
+                    pos["symbol"], force_offline=body.force_offline
                 )
                 ex_data = snap["exchanges"].get(pos["exchange"], {})
                 if rate is None:
@@ -449,8 +454,10 @@ def create_app(
 
     @app.post("/api/portfolio/positions/{position_id}/close")
     async def api_close_position(
-        position_id: int, req: ClosePositionRequest
+        position_id: int, req: Optional[ClosePositionRequest] = None
     ) -> Dict[str, Any]:
+        body = req if req is not None else ClosePositionRequest()
+
         def _close() -> Dict[str, Any]:
             pos = state.storage.get_position(position_id)
             if not pos:
@@ -458,10 +465,10 @@ def create_app(
             if pos["status"] != "open":
                 raise HTTPException(status_code=400, detail=f"Position {position_id} is already closed.")
 
-            exit_px = req.exit_price
+            exit_px = body.exit_price
             if exit_px is None:
                 snap = state.exchange.get_pair_snapshot(
-                    pos["symbol"], force_offline=req.force_offline
+                    pos["symbol"], force_offline=body.force_offline
                 )
                 ex_px = snap["exchanges"].get(pos["exchange"], {}).get("mark_price")
                 exit_px = float(ex_px) if ex_px else float(snap["mark_price"])
@@ -481,14 +488,17 @@ def create_app(
 
     @app.delete("/api/portfolio/positions/{position_id}")
     async def api_delete_position(position_id: int) -> Dict[str, Any]:
-        deleted = state.storage.delete_position(position_id)
-        if not deleted:
-            raise HTTPException(status_code=404, detail=f"Position {position_id} not found.")
-        return {
-            "deleted": True,
-            "id": position_id,
-            "summary": state.storage.get_portfolio_summary(),
-        }
+        def _delete() -> Dict[str, Any]:
+            deleted = state.storage.delete_position(position_id)
+            if not deleted:
+                raise HTTPException(status_code=404, detail=f"Position {position_id} not found.")
+            return {
+                "deleted": True,
+                "id": position_id,
+                "summary": state.storage.get_portfolio_summary(),
+            }
+
+        return await asyncio.to_thread(_delete)
 
     # ------------------------------------------------------------------
     # 5. Alert Watchlist & Masked Webhook Delivery
@@ -513,12 +523,13 @@ def create_app(
         sym = _validate_symbol(req.symbol)
         ex = _validate_exchange(req.exchange, allow_any=True)
         try:
-            created = state.storage.create_alert(
-                symbol=sym,
-                exchange=ex,
-                rule_type=req.rule_type,
-                threshold_apy_pct=req.threshold_apy_pct,
-                notes=req.notes,
+            created = await asyncio.to_thread(
+                state.storage.create_alert,
+                sym,
+                ex,
+                req.rule_type,
+                req.threshold_apy_pct,
+                req.notes,
             )
             return {"alert": created}
         except ValueError as exc:
@@ -526,30 +537,32 @@ def create_app(
 
     @app.patch("/api/alerts/{alert_id}")
     async def api_toggle_alert(alert_id: int, req: ToggleAlertRequest) -> Dict[str, Any]:
-        updated = state.storage.toggle_alert(alert_id, req.enabled)
+        updated = await asyncio.to_thread(state.storage.toggle_alert, alert_id, req.enabled)
         if not updated:
             raise HTTPException(status_code=404, detail=f"Alert {alert_id} not found.")
         return {"alert": updated}
 
     @app.delete("/api/alerts/{alert_id}")
     async def api_delete_alert(alert_id: int) -> Dict[str, Any]:
-        deleted = state.storage.delete_alert(alert_id)
+        deleted = await asyncio.to_thread(state.storage.delete_alert, alert_id)
         if not deleted:
             raise HTTPException(status_code=404, detail=f"Alert {alert_id} not found.")
         return {"deleted": True, "id": alert_id}
 
     @app.get("/api/webhook")
     async def api_get_webhook() -> Dict[str, Any]:
-        return {"webhook": state.storage.get_webhook_config(masked=True)}
+        cfg = await asyncio.to_thread(state.storage.get_webhook_config, True)
+        return {"webhook": cfg}
 
     @app.post("/api/webhook")
     async def api_save_webhook(req: WebhookConfigRequest) -> Dict[str, Any]:
         try:
-            saved = state.storage.save_webhook_config(
-                provider=req.provider,
-                webhook_url=req.webhook_url,
-                telegram_bot_token=req.telegram_bot_token,
-                telegram_chat_id=req.telegram_chat_id,
+            saved = await asyncio.to_thread(
+                state.storage.save_webhook_config,
+                req.provider,
+                req.webhook_url,
+                req.telegram_bot_token,
+                req.telegram_chat_id,
             )
             return {"webhook": saved}
         except ValueError as exc:
@@ -574,7 +587,7 @@ def create_app(
     # ------------------------------------------------------------------
     @app.get("/api/export/positions.csv")
     async def api_export_positions_csv() -> Response:
-        csv_body = state.storage.export_positions_csv()
+        csv_body = await asyncio.to_thread(state.storage.export_positions_csv)
         return Response(
             content=csv_body.encode("utf-8"),
             media_type="text/csv; charset=utf-8",
@@ -644,7 +657,7 @@ def create_app(
 
     @app.get("/api/export/portfolio.json")
     async def api_export_portfolio_json() -> Response:
-        payload = state.storage.export_portfolio_json()
+        payload = await asyncio.to_thread(state.storage.export_portfolio_json)
         body = json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False)
         return Response(
             content=body.encode("utf-8"),

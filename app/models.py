@@ -1,5 +1,5 @@
 """
-StupidBot Funding Harvest v1.0 — Strict Pydantic v2 Request Models.
+StupidBot Funding Harvest v1.1.0 — Strict Pydantic v2 Request Models.
 
 Enforces `ConfigDict(allow_inf_nan=False)` across every model so NaN/Infinity
 inputs are rejected cleanly with HTTP 422 (zero HTTP 500s), while `0.0` fees
